@@ -1,0 +1,36 @@
+name: OScreen display
+
+on:
+  push:
+    branches: [main, feat/oscreen-sway]
+    paths:
+      - .github/workflows/oscreen-display.yml
+      - host/src/bin/oscreen/**
+      - host/Cargo.toml
+      - Cargo.lock
+
+permissions:
+  contents: read
+
+jobs:
+  display:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - run: cargo test --locked --release -p uscreen --bin oscreen
+      - run: cargo build --locked --release -p uscreen --bin oscreen
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oscreen-linux-display
+          path: target/release/oscreen
+          if-no-files-found: error
