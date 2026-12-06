@@ -25,18 +25,19 @@ impl Source {
         (size.width > 0 && size.height > 0).then(|| Self { name: output.name.clone(), size })
     }
 
-    fn recorder_args(&self) -> [&str; 21] {
+    fn recorder_args(&self) -> [&str; 19] {
         [
             "--output", &self.name,
             "--file", "pipe:3",
             "--muxer", "h264",
             "--codec", "libx264",
             "--pixel-format", "yuv420p",
-            "--buffrate", "60",
             "--filter", FILTER,
             "--codec-param", "preset=veryfast",
             "--codec-param", "tune=zerolatency",
-            "--codec-param", "x264-params=repeat-headers=1:annexb=1:keyint=60",
+            // Older libav/wf-recorder combinations pass a 1 us timebase to
+            // x264 without a frame-rate hint. Set the hint without making CFR.
+            "--codec-param", "x264-params=repeat-headers=1:annexb=1:keyint=60:fps=60/1",
             "--overwrite",
         ]
     }
@@ -103,7 +104,7 @@ mod tests {
         assert!(args.windows(2).any(|p| p == ["--output", "Virtual-1"]));
         assert!(args.windows(2).any(|p| p == ["--file", "pipe:3"]));
         assert!(args.windows(2).any(|p| p == ["--muxer", "h264"]));
-        assert!(args.windows(2).any(|p| p == ["--buffrate", "60"]));
+        assert!(args.iter().any(|arg| arg.ends_with(":fps=60/1")));
         assert!(FILTER.contains("force_original_aspect_ratio=decrease"));
         assert!(FILTER.contains("pad=1920:1080"));
         assert!(!args.contains(&"--audio"));
