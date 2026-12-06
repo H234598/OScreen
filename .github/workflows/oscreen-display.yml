@@ -6,6 +6,9 @@ on:
     paths:
       - .github/workflows/oscreen-display.yml
       - host/src/bin/oscreen/**
+      - host/src/lib.rs
+      - host/src/avi.rs
+      - host/src/video_feed.rs
       - host/Cargo.toml
       - Cargo.lock
 
@@ -27,7 +30,7 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - run: cargo test --locked --release -p uscreen --bin oscreen
+      - run: cargo test --locked --release -p uscreen --lib --bin oscreen
       - run: cargo build --locked --release -p uscreen --bin oscreen
       - uses: actions/upload-artifact@v4
         with:
