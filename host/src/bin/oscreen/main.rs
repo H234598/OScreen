@@ -1,3 +1,4 @@
+mod recording;
 mod sway;
 
 use std::{
@@ -31,6 +32,9 @@ struct Args {
     /// Print one state and exit. The virtual display remains in the session.
     #[arg(long)]
     once: bool,
+    /// Write one 1920x1080 Annex B H.264 stream to stdout using wf-recorder.
+    #[arg(long, conflicts_with = "once")]
+    capture: bool,
 }
 
 #[derive(PartialEq, Serialize)]
@@ -40,7 +44,7 @@ struct Status {
     source: Option<Output>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 struct Extent {
     width: u32,
     height: u32,
@@ -198,6 +202,7 @@ async fn main() -> Result<()> {
     let mut events = if args.once { None } else { Some(sway.events().await?) };
     let mut terminate = signal(SignalKind::terminate())?;
     let mut previous = None;
+    let mut capture: Option<recording::Recording> = None;
     loop {
         let before = sway.outputs().await?;
         let outputs = ensure_display(&sway, &state, &mut owned, before).await?;
@@ -211,21 +216,50 @@ async fn main() -> Result<()> {
             source,
         };
         if previous.as_ref() != Some(&status) {
-            let mut stdout = io::stdout().lock();
-            serde_json::to_writer(&mut stdout, &status)?;
-            writeln!(stdout)?;
-            stdout.flush()?;
+            if args.capture {
+                let mut stderr = io::stderr().lock();
+                serde_json::to_writer(&mut stderr, &status)?;
+                writeln!(stderr)?;
+                stderr.flush()?;
+            } else {
+                let mut stdout = io::stdout().lock();
+                serde_json::to_writer(&mut stdout, &status)?;
+                writeln!(stdout)?;
+                stdout.flush()?;
+            }
+        }
+        if args.capture {
+            let next = recording::Source::from_output(status.source.as_ref());
+            if capture.as_ref().map(|recording| &recording.source) != next.as_ref() {
+                if let Some(old) = capture.take() {
+                    old.stop().await?;
+                }
+                capture = next.map(recording::Recording::start).transpose()?;
+            }
         }
         previous = Some(status);
         let Some(events) = events.as_mut() else { break };
         let changed = tokio::select! {
             result = sway::next_output(events) => result?,
+            result = recording::exited(&mut capture) => {
+                let exit = result?;
+                let old = capture.take().context("Missing exited OScreen encoder")?;
+                let latest = sway.outputs().await?;
+                let next = select_source(&latest, name, args.primary.as_deref());
+                if recording::Source::from_output(next).as_ref() == Some(&old.source) {
+                    bail!("wf-recorder stopped on the active source: {exit}");
+                }
+                true
+            }
             _ = terminate.recv() => false,
             _ = tokio::signal::ctrl_c() => false,
         };
         if !changed {
             break;
         }
+    }
+    if let Some(last) = capture {
+        last.stop().await?;
     }
     Ok(())
 }
