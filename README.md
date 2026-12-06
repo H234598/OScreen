@@ -24,6 +24,10 @@ git log uscreen/main..main
 
 Build the host controller with `cargo build --locked --release -p uscreen --bin oscreen`. Put `target/release/oscreen` on your Sway session's `PATH` and include [the Sway startup snippet](packaging/sway/oscreen.conf) once in your main Sway configuration. It runs after the compositor is available. You do not need an Android device to start the virtual output.
 
-The controller keeps one virtual output at 1920 × 1080 and 150% scaling. It reports source changes as newline-delimited JSON. With an active physical output it selects that output for future capture. With no active physical output it selects the virtual display. Sway doesn't designate a primary display, so by default OScreen chooses the active physical connector whose name sorts first. To prefer a specific connector, change the startup command to, for example, `exec oscreen --primary eDP-1`. OScreen does not change the physical outputs.
+The controller keeps one virtual output at 1920 × 1080 and 150% scaling. It reports source changes as newline-delimited JSON. It selects the active physical display when one is available and the virtual display otherwise. Sway doesn't designate a primary display, so by default OScreen chooses the active physical connector whose name sorts first. To prefer a specific connector, change the startup command to, for example, `exec oscreen --primary eDP-1`. OScreen does not change the physical outputs.
 
-This is the display controller only. It does not yet capture, mirror, or transport video to Android. The inherited build and installation instructions are for [UScreen](USCREEN.md). There is no OScreen release yet.
+## Local video capture
+
+With `wf-recorder` and an FFmpeg build that includes the `libx264` encoder, run `oscreen --capture > screen.h264` inside Sway instead of starting the display-only controller. Only one OScreen controller runs per Sway session. The video is an Annex B H.264 stream at 1920 × 1080. The image is fitted into the frame without stretching, and source changes begin with fresh decoder headers and a keyframe. Status messages and recorder diagnostics go to stderr. No microphone or system audio is captured.
+
+The display controller and local video capture are working parts of OScreen. Android attachment and transport are not implemented yet. The inherited build and installation instructions are for [UScreen](USCREEN.md). There is no OScreen release yet.
