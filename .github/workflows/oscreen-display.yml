@@ -30,7 +30,7 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - run: cargo test --locked --release -p uscreen --lib --bin oscreen
+      - run: cargo test --locked --release -p uscreen --lib --bin oscreen --bin uscreen
       - run: cargo build --locked --release -p uscreen --bin oscreen
       - uses: actions/upload-artifact@v4
         with:

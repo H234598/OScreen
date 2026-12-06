@@ -1,5 +1,5 @@
 #[cfg(not(feature = "inproc-encoder"))]
-mod avi;
+use uscreen::avi;
 mod capture;
 mod config;
 mod cosmic;

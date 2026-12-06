@@ -1,7 +1,18 @@
-use std::{future, process::{ExitStatus, Stdio}};
+use std::{
+    future,
+    io::{self, Write},
+    process::{ExitStatus, Stdio},
+    sync::Arc,
+    thread,
+};
 
 use anyhow::{Context, Result};
-use tokio::process::{Child, Command};
+use tokio::{
+    io::AsyncReadExt,
+    process::{Child, ChildStdout, Command},
+    sync::{broadcast, oneshot},
+};
+use uscreen::{avi::AviDemuxer, video_feed::{Event, VideoFeed}};
 
 use super::{Extent, Output};
 
@@ -9,7 +20,7 @@ const FILTER: &str = concat!(
     "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,",
     "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1"
 );
-// libav writes Annex B to FD 3. Keep all recorder diagnostics on stderr.
+// libav writes the AVI pipe to FD 3. Keep all recorder diagnostics on stderr.
 const LAUNCH: &str = r#"exec 3>&1 1>&2; exec wf-recorder "$@""#;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -29,7 +40,7 @@ impl Source {
         [
             "--output", &self.name,
             "--file", "pipe:3",
-            "--muxer", "h264",
+            "--muxer", "avi",
             "--codec", "libx264",
             "--pixel-format", "yuv420p",
             "--filter", FILTER,
@@ -45,19 +56,29 @@ impl Source {
 
 pub struct Recording {
     pub source: Source,
+    pub generation: u64,
     child: Child,
+    stdout: ChildStdout,
+    demux: AviDemuxer,
+    buffer: Vec<u8>,
 }
 
 impl Recording {
-    pub fn start(source: Source) -> Result<Self> {
-        let child = Command::new("/bin/sh")
+    pub fn start(source: Source, generation: u64) -> Result<Self> {
+        let mut child = Command::new("/bin/sh")
             .args(["-c", LAUNCH, "oscreen-capture"])
             .args(source.recorder_args())
             .stdin(Stdio::null())
+            .stdout(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
             .context("Start wf-recorder for OScreen")?;
-        Ok(Self { source, child })
+        let stdout = child.stdout.take().context("Open OScreen recorder pipe")?;
+        Ok(Self {
+            source, generation, child, stdout,
+            demux: AviDemuxer::default(),
+            buffer: vec![0; 64 * 1024],
+        })
     }
 
     pub async fn stop(mut self) -> Result<()> {
@@ -66,9 +87,63 @@ impl Recording {
     }
 }
 
-pub async fn exited(recording: &mut Option<Recording>) -> Result<ExitStatus> {
-    match recording {
-        Some(recording) => Ok(recording.child.wait().await?),
+pub enum Read {
+    Frames(u64, Vec<Vec<u8>>),
+    Exited(ExitStatus),
+}
+
+pub async fn read(recording: &mut Option<Recording>) -> Result<Read> {
+    let Some(recording) = recording else { return future::pending().await };
+    let n = recording.stdout.read(&mut recording.buffer).await?;
+    if n == 0 {
+        return Ok(Read::Exited(recording.child.wait().await?));
+    }
+    let frames = recording.demux.push(&recording.buffer[..n])?;
+    Ok(Read::Frames(recording.generation, frames))
+}
+
+pub fn stdout_consumer(feed: &Arc<VideoFeed>) -> oneshot::Receiver<io::Result<()>> {
+    let mut subscription = feed.subscribe();
+    let feed = Arc::downgrade(feed);
+    let (done, status) = oneshot::channel();
+    // A blocked reader of stdout must not block source switching or other consumers.
+    thread::spawn(move || {
+        let write_video = || -> io::Result<()> {
+            let mut out = io::stdout().lock();
+            'rejoin: loop {
+                let mut ready = !subscription.bootstrap.is_empty();
+                for frame in subscription.bootstrap.drain(..) {
+                    out.write_all(&frame.data)?;
+                }
+                out.flush()?;
+                loop {
+                    match subscription.live.blocking_recv() {
+                        Ok(Event::Reset(_)) => ready = false,
+                        Ok(Event::Frame(frame)) => {
+                            ready |= frame.keyframe;
+                            if ready {
+                                out.write_all(&frame.data)?;
+                                out.flush()?;
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            let Some(feed) = feed.upgrade() else { return Ok(()) };
+                            subscription = feed.subscribe();
+                            continue 'rejoin;
+                        }
+                        Err(broadcast::error::RecvError::Closed) => return Ok(()),
+                    }
+                }
+            }
+        };
+        let _ = done.send(write_video());
+    });
+    status
+}
+
+pub async fn stdout_closed(status: &mut Option<oneshot::Receiver<io::Result<()>>>) -> Result<()> {
+    match status {
+        Some(status) => Ok(status.await??),
         None => future::pending().await,
     }
 }
@@ -98,12 +173,12 @@ mod tests {
     }
 
     #[test]
-    fn routes_elementary_video_separately_and_preserves_source_aspect_ratio() {
+    fn routes_framed_video_separately_and_preserves_source_aspect_ratio() {
         let src = Source::from_output(Some(&output("Virtual-1", 1024))).unwrap();
         let args = src.recorder_args();
         assert!(args.windows(2).any(|p| p == ["--output", "Virtual-1"]));
         assert!(args.windows(2).any(|p| p == ["--file", "pipe:3"]));
-        assert!(args.windows(2).any(|p| p == ["--muxer", "h264"]));
+        assert!(args.windows(2).any(|p| p == ["--muxer", "avi"]));
         assert!(args.iter().any(|arg| arg.ends_with(":fps=60/1")));
         assert!(FILTER.contains("force_original_aspect_ratio=decrease"));
         assert!(FILTER.contains("pad=1920:1080"));

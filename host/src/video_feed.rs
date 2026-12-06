@@ -1,13 +1,18 @@
+use std::sync::Mutex;
+
 use bytes::Bytes;
 use tokio::sync::broadcast;
 
 const LIVE_FRAMES: usize = 32;
 const MAX_BOOTSTRAP_FRAMES: usize = 64;
+const MAX_BOOTSTRAP_BYTES: usize = 16 * 1024 * 1024;
+const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Frame {
     pub generation: u64,
     pub data: Bytes,
+    /// An IDR carrying SPS and PPS, usable as the start of a new decoder.
     pub keyframe: bool,
 }
 
@@ -24,23 +29,90 @@ pub struct Subscription {
 
 pub struct VideoFeed {
     tx: broadcast::Sender<Event>,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    generation: u64,
+    started: bool,
+    bootstrap: Vec<Frame>,
+    bootstrap_bytes: usize,
+}
+
+impl State {
+    fn clear_bootstrap(&mut self) {
+        self.bootstrap.clear();
+        self.bootstrap_bytes = 0;
+    }
+
+    fn remember(&mut self, frame: &Frame) {
+        if frame.keyframe {
+            self.clear_bootstrap();
+        } else if self.bootstrap.is_empty() {
+            return;
+        }
+        if self.bootstrap.len() == MAX_BOOTSTRAP_FRAMES
+            || self.bootstrap_bytes + frame.data.len() > MAX_BOOTSTRAP_BYTES
+        {
+            self.clear_bootstrap();
+        } else {
+            self.bootstrap_bytes += frame.data.len();
+            self.bootstrap.push(frame.clone());
+        }
+    }
+}
+
+fn h264_flags(data: &[u8]) -> u32 {
+    // Both three- and four-byte Annex B markers end in the same three bytes.
+    data.windows(4)
+        .filter(|window| window[..3] == [0, 0, 1])
+        .fold(0, |flags, window| flags | (1 << (window[3] & 31)))
 }
 
 impl VideoFeed {
     pub fn new() -> Self {
-        Self { tx: broadcast::channel(LIVE_FRAMES).0 }
+        Self {
+            tx: broadcast::channel(LIVE_FRAMES).0,
+            state: Mutex::new(State::default()),
+        }
     }
 
     pub fn reset(&self) -> u64 {
-        0
+        let mut state = self.state.lock().expect("video feed lock poisoned");
+        state.generation += 1;
+        state.started = false;
+        state.clear_bootstrap();
+        let _ = self.tx.send(Event::Reset(state.generation));
+        state.generation
     }
 
-    pub fn publish(&self, _generation: u64, _data: Bytes) -> bool {
-        false
+    pub fn publish(&self, generation: u64, data: Bytes) -> bool {
+        const VCL: u32 = 0b11_1110;
+        const JOINABLE: u32 = (1 << 5) | (1 << 7) | (1 << 8);
+        if data.len() > MAX_FRAME_BYTES {
+            return false;
+        }
+        let flags = h264_flags(&data);
+        let keyframe = flags & JOINABLE == JOINABLE;
+        let mut state = self.state.lock().expect("video feed lock poisoned");
+        if generation != state.generation || flags & VCL == 0 || (!state.started && !keyframe) {
+            return false;
+        }
+        state.started = true;
+        let frame = Frame { generation, data, keyframe };
+        state.remember(&frame);
+        let _ = self.tx.send(Event::Frame(frame));
+        true
     }
 
     pub fn subscribe(&self) -> Subscription {
-        Subscription { bootstrap: Vec::new(), live: self.tx.subscribe() }
+        // Take the bootstrap and subscribe atomically relative to publishers.
+        let state = self.state.lock().expect("video feed lock poisoned");
+        Subscription {
+            bootstrap: state.bootstrap.clone(),
+            live: self.tx.subscribe(),
+        }
     }
 }
 

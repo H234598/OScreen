@@ -6,10 +6,12 @@ use std::{
     io::{self, Write},
     os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
 use anyhow::{bail, ensure, Context, Result};
+use bytes::Bytes;
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -18,6 +20,7 @@ use tokio::{
 };
 
 use sway::Sway;
+use uscreen::video_feed::VideoFeed;
 
 const MODE: Extent = Extent { width: 1920, height: 1080 };
 const LOGICAL: Extent = Extent { width: 1280, height: 720 };
@@ -203,6 +206,8 @@ async fn main() -> Result<()> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut previous = None;
     let mut capture: Option<recording::Recording> = None;
+    let feed = args.capture.then(|| Arc::new(VideoFeed::new()));
+    let mut sink_status = feed.as_ref().map(recording::stdout_consumer);
     loop {
         let before = sway.outputs().await?;
         let outputs = ensure_display(&sway, &state, &mut owned, before).await?;
@@ -228,31 +233,45 @@ async fn main() -> Result<()> {
                 stdout.flush()?;
             }
         }
-        if args.capture {
+        if let Some(feed) = &feed {
             let next = recording::Source::from_output(status.source.as_ref());
             if capture.as_ref().map(|recording| &recording.source) != next.as_ref() {
+                let generation = feed.reset();
                 if let Some(old) = capture.take() {
                     old.stop().await?;
                 }
-                capture = next.map(recording::Recording::start).transpose()?;
+                capture = next.map(|source| recording::Recording::start(source, generation)).transpose()?;
             }
         }
         previous = Some(status);
         let Some(events) = events.as_mut() else { break };
-        let changed = tokio::select! {
-            result = sway::next_output(events) => result?,
-            result = recording::exited(&mut capture) => {
-                let exit = result?;
-                let old = capture.take().context("Missing exited OScreen encoder")?;
-                let latest = sway.outputs().await?;
-                let next = select_source(&latest, name, args.primary.as_deref());
-                if recording::Source::from_output(next).as_ref() == Some(&old.source) {
-                    bail!("wf-recorder stopped on the active source: {exit}");
+        let changed = loop {
+            tokio::select! {
+                result = sway::next_output(events) => break result?,
+                result = recording::read(&mut capture) => match result? {
+                    recording::Read::Frames(generation, frames) => {
+                        let feed = feed.as_ref().context("Missing OScreen video feed")?;
+                        for frame in frames {
+                            feed.publish(generation, Bytes::from(frame));
+                        }
+                    }
+                    recording::Read::Exited(exit) => {
+                        let old = capture.take().context("Missing exited OScreen encoder")?;
+                        let latest = sway.outputs().await?;
+                        let next = select_source(&latest, name, args.primary.as_deref());
+                        if recording::Source::from_output(next).as_ref() == Some(&old.source) {
+                            bail!("wf-recorder stopped on the active source: {exit}");
+                        }
+                        break true;
+                    }
+                },
+                result = recording::stdout_closed(&mut sink_status) => {
+                    result?;
+                    break false;
                 }
-                true
+                _ = terminate.recv() => break false,
+                _ = tokio::signal::ctrl_c() => break false,
             }
-            _ = terminate.recv() => false,
-            _ = tokio::signal::ctrl_c() => false,
         };
         if !changed {
             break;
