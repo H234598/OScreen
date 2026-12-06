@@ -20,4 +20,10 @@ git fetch uscreen main
 git log uscreen/main..main
 ```
 
-The current code is the UScreen baseline. It does not yet implement the behavior above. The inherited build and install instructions are for [UScreen](USCREEN.md). There is no OScreen release yet.
+## Sway display controller
+
+Build the host controller with `cargo build --locked --release -p uscreen --bin oscreen`. Put `target/release/oscreen` on your Sway session's `PATH` and include [the Sway startup snippet](packaging/sway/oscreen.conf) once in your main Sway configuration. It runs after the compositor is available. You do not need an Android device to start the virtual output.
+
+The controller keeps one virtual output at 1920 × 1080 and 150% scaling. It reports source changes as newline-delimited JSON. With an active physical output it selects that output for future capture. With no active physical output it selects the virtual display. Sway doesn't designate a primary display, so by default OScreen chooses the active physical connector whose name sorts first. To prefer a specific connector, change the startup command to, for example, `exec oscreen --primary eDP-1`. OScreen does not change the physical outputs.
+
+This is the display controller only. It does not yet capture, mirror, or transport video to Android. The inherited build and installation instructions are for [UScreen](USCREEN.md). There is no OScreen release yet.
