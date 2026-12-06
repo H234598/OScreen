@@ -108,7 +108,7 @@ pub fn stdout_consumer(feed: &Arc<VideoFeed>) -> oneshot::Receiver<io::Result<()
     let (done, status) = oneshot::channel();
     // A blocked reader of stdout must not block source switching or other consumers.
     thread::spawn(move || {
-        let write_video = || -> io::Result<()> {
+        let mut write_video = || -> io::Result<()> {
             let mut out = io::stdout().lock();
             'rejoin: loop {
                 let mut ready = !subscription.bootstrap.is_empty();
