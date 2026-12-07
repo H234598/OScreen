@@ -38,6 +38,9 @@ struct Args {
     /// Write one 1920x1080 Annex B H.264 stream to stdout using wf-recorder.
     #[arg(long, conflicts_with = "once")]
     capture: bool,
+    /// Write Android video packets to stdout for local testing, without a socket or ADB.
+    #[arg(long, conflicts_with_all = ["once", "capture"])]
+    capture_android: bool,
 }
 
 #[derive(PartialEq, Serialize)]
@@ -206,8 +209,15 @@ async fn main() -> Result<()> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut previous = None;
     let mut capture: Option<recording::Recording> = None;
-    let feed = args.capture.then(|| Arc::new(VideoFeed::new()));
-    let mut sink_status = feed.as_ref().map(recording::stdout_consumer);
+    let capture_enabled = args.capture || args.capture_android;
+    let feed = capture_enabled.then(|| Arc::new(VideoFeed::new()));
+    let mut sink_status = feed.as_ref().map(|feed| {
+        if args.capture_android {
+            recording::android_stdout_consumer(feed)
+        } else {
+            recording::stdout_consumer(feed)
+        }
+    });
     loop {
         let before = sway.outputs().await?;
         let outputs = ensure_display(&sway, &state, &mut owned, before).await?;
@@ -221,7 +231,7 @@ async fn main() -> Result<()> {
             source,
         };
         if previous.as_ref() != Some(&status) {
-            if args.capture {
+            if capture_enabled {
                 let mut stderr = io::stderr().lock();
                 serde_json::to_writer(&mut stderr, &status)?;
                 writeln!(stderr)?;

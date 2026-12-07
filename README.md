@@ -32,6 +32,8 @@ Development tests have exercised Sway startup, reuse of the virtual output after
 
 With `wf-recorder` and an FFmpeg build that includes the `libx264` encoder, run `oscreen --capture > screen.h264` inside Sway instead of starting the display-only controller. Only one OScreen controller runs per Sway session. The video is an Annex B H.264 stream at 1920 × 1080. The image is fitted into the frame without stretching, and source changes begin with fresh decoder headers and a keyframe. Status messages and recorder diagnostics go to stderr. No microphone or system audio is captured.
 
+For offline testing, `oscreen --capture-android > screen.packets` writes the same picture using the Android video packet format, including a separate decoder configuration before the first frame and after a source change. This mode does not start a listener, call ADB, or connect to a device.
+
 The display controller and local video capture are working parts of OScreen. The inherited build and installation instructions are for [UScreen](USCREEN.md). There is no OScreen release yet.
 
 ## Android development build

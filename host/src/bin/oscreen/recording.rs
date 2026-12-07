@@ -1,14 +1,16 @@
 use std::{
     future,
     io::{self, Write},
+    pin::Pin,
     process::{ExitStatus, Stdio},
     sync::Arc,
+    task::{Context as TaskContext, Poll},
     thread,
 };
 
 use anyhow::{Context, Result};
 use tokio::{
-    io::AsyncReadExt,
+    io::{AsyncReadExt, AsyncWrite},
     process::{Child, ChildStdout, Command},
     sync::{broadcast, oneshot},
 };
@@ -137,6 +139,35 @@ pub fn stdout_consumer(feed: &Arc<VideoFeed>) -> oneshot::Receiver<io::Result<()
             }
         };
         let _ = done.send(write_video());
+    });
+    status
+}
+
+// Used only on the detached stdout thread, so waiting for a pipe reader never
+// runs a blocking write on the controller's async runtime.
+struct BlockingWriter<W>(W);
+
+impl<W: Write + Unpin> AsyncWrite for BlockingWriter<W> {
+    fn poll_write(mut self: Pin<&mut Self>, _: &mut TaskContext<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        Poll::Ready(self.0.write(bytes))
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(self.0.flush())
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        self.poll_flush(cx)
+    }
+}
+
+pub fn android_stdout_consumer(feed: &Arc<VideoFeed>) -> oneshot::Receiver<io::Result<()>> {
+    let runtime = tokio::runtime::Handle::current();
+    let feed = Arc::clone(feed);
+    let (done, status) = oneshot::channel();
+    thread::spawn(move || {
+        let mut out = BlockingWriter(io::stdout().lock());
+        let _ = done.send(runtime.block_on(feed.write_android(&mut out)));
     });
     status
 }
