@@ -12,9 +12,11 @@ import java.net.ServerSocket
 
 class OScreenVideoProbe : Instrumentation() {
     private enum class Chroma { GREEN, RED, BLUE }
+    private var viewport: String? = null
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        viewport = arguments?.getString("viewport")
         start()
     }
 
@@ -22,8 +24,13 @@ class OScreenVideoProbe : Instrumentation() {
         val result = Bundle()
         val code = try {
             check(BuildConfig.OSCREEN)
-            verifySourceChanges()
-            result.putString("stream", "OSCREEN_RENDER_PASS green-red-blue-green 1920x1080")
+            val profile = viewport
+            if (profile == null) {
+                verifySourceChanges()
+                result.putString("stream", "OSCREEN_RENDER_PASS green-red-blue-green 1920x1080")
+            } else {
+                result.putString("viewport", verifyViewport(this, profile))
+            }
             Activity.RESULT_OK
         } catch (failure: Exception) {
             result.putString("failure", failure.stackTraceToString())

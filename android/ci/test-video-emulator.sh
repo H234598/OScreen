@@ -45,9 +45,22 @@ done
 "$booted"
 "${adb[@]}" install app/build/outputs/apk/debug/app-debug.apk
 "${adb[@]}" install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-result=$(timeout 60 "${adb[@]}" shell am instrument -w -r \
-  org.telacore.oscreen.test/com.uscreen.OScreenVideoProbe)
-result=${result//$'\r'/}
-printf '%s\n' "$result"
-grep -Fxq 'INSTRUMENTATION_RESULT: stream=OSCREEN_RENDER_PASS green-red-blue-green 1920x1080' <<<"$result"
-grep -Fxq 'INSTRUMENTATION_CODE: -1' <<<"$result"
+run_probe() {
+  local expected=$1 result
+  shift
+  result=$(timeout 60 "${adb[@]}" shell am instrument -w -r "$@" \
+    org.telacore.oscreen.test/com.uscreen.OScreenVideoProbe)
+  result=${result//$'\r'/}
+  printf '%s\n' "$result"
+  grep -Fxq "INSTRUMENTATION_RESULT: $expected" <<<"$result"
+  grep -Fxq 'INSTRUMENTATION_CODE: -1' <<<"$result"
+}
+
+run_probe 'stream=OSCREEN_RENDER_PASS green-red-blue-green 1920x1080'
+# Change only the disposable emulator's display. MainActivity rotates to
+# landscape, and the probe verifies dimensions in the actual app window.
+"${adb[@]}" shell wm density 160
+"${adb[@]}" shell wm size 900x1200
+run_probe 'viewport=OSCREEN_VIEWPORT_PASS tablet window=1200x900 surface=1200x675 centered' -e viewport tablet
+"${adb[@]}" shell wm size 720x1600
+run_probe 'viewport=OSCREEN_VIEWPORT_PASS wide window=1600x720 surface=1280x720 centered' -e viewport wide

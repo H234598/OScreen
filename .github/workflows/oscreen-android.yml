@@ -25,7 +25,7 @@ jobs:
       - name: Test and build OScreen
         working-directory: android
         run: bash ./gradlew --no-daemon -Poscreen=true :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Verify decoded pixels in an Android 11 emulator
+      - name: Verify decoded pixels and app layout on Android 11
         working-directory: android
         run: bash ci/test-video-emulator.sh
       - name: Check both application identities
