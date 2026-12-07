@@ -59,14 +59,16 @@ run_probe() {
 
 run_probe 'stream=OSCREEN_RENDER_PASS green-red-blue-green 1920x1080'
 # Pin the disposable display so sensor orientation cannot transpose the profiles.
-wm_help=$("${adb[@]}" shell wm help)
+# This Android shell returns nonzero even when it prints help successfully.
+wm_help=$("${adb[@]}" shell wm help 2>&1 || true)
+case "$wm_help" in
+  *fixed-to-user-rotation*) rotation_command=fixed-to-user-rotation ;;
+  *set-fix-to-user-rotation*) rotation_command=set-fix-to-user-rotation ;;
+  *) printf 'No fixed-rotation command in Android wm help:\n%s\n' "$wm_help" >&2; exit 1 ;;
+esac
 "${adb[@]}" shell settings put system accelerometer_rotation 0
 "${adb[@]}" shell settings put system user_rotation 0
-if [[ $wm_help == *fixed-to-user-rotation* ]]; then
-  "${adb[@]}" shell wm fixed-to-user-rotation enabled
-else
-  "${adb[@]}" shell wm set-fix-to-user-rotation enabled
-fi
+"${adb[@]}" shell wm "$rotation_command" enabled
 "${adb[@]}" shell wm density 160
 "${adb[@]}" shell wm size 1200x900
 "${adb[@]}" shell wm size
