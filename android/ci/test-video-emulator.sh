@@ -58,12 +58,19 @@ run_probe() {
 }
 
 run_probe 'stream=OSCREEN_RENDER_PASS green-red-blue-green 1920x1080'
-# Change only the disposable emulator's display. MainActivity rotates to
-# landscape, and the probe verifies dimensions in the actual app window.
+# Pin the disposable display so sensor orientation cannot transpose the profiles.
+wm_help=$("${adb[@]}" shell wm help)
+"${adb[@]}" shell settings put system accelerometer_rotation 0
+"${adb[@]}" shell settings put system user_rotation 0
+if [[ $wm_help == *fixed-to-user-rotation* ]]; then
+  "${adb[@]}" shell wm fixed-to-user-rotation enabled
+else
+  "${adb[@]}" shell wm set-fix-to-user-rotation enabled
+fi
 "${adb[@]}" shell wm density 160
-"${adb[@]}" shell wm size 900x1200
+"${adb[@]}" shell wm size 1200x900
 "${adb[@]}" shell wm size
 run_probe 'viewport=OSCREEN_VIEWPORT_PASS tablet window=1200x900 surface=1200x675 centered' -e viewport tablet
-"${adb[@]}" shell wm size 720x1600
+"${adb[@]}" shell wm size 1600x720
 "${adb[@]}" shell wm size
 run_probe 'viewport=OSCREEN_VIEWPORT_PASS wide window=1600x720 surface=1280x720 centered' -e viewport wide
