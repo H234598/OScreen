@@ -14,7 +14,8 @@ if [[ ! -x $tools_bin/sdkmanager ]]; then
   tools_bin=$(dirname "${sdkmanager_path:?Android command line tools not found}")
 fi
 "$tools_bin/sdkmanager" emulator "$image"
-"$tools_bin/avdmanager" create avd --name oscreen-video --package "$image" \
+# Android 11 caps forced sizes at twice the initial display dimensions.
+"$tools_bin/avdmanager" create avd --name oscreen-video --package "$image" --device pixel_2 \
   --path "$ANDROID_AVD_HOME/oscreen-video.avd" <<<no
 test -s "$ANDROID_AVD_HOME/oscreen-video.ini"
 sudo chown "$(id -u)" /dev/kvm
@@ -61,6 +62,8 @@ run_probe 'stream=OSCREEN_RENDER_PASS green-red-blue-green 1920x1080'
 # landscape, and the probe verifies dimensions in the actual app window.
 "${adb[@]}" shell wm density 160
 "${adb[@]}" shell wm size 900x1200
+"${adb[@]}" shell wm size
 run_probe 'viewport=OSCREEN_VIEWPORT_PASS tablet window=1200x900 surface=1200x675 centered' -e viewport tablet
 "${adb[@]}" shell wm size 720x1600
+"${adb[@]}" shell wm size
 run_probe 'viewport=OSCREEN_VIEWPORT_PASS wide window=1600x720 surface=1280x720 centered' -e viewport wide
