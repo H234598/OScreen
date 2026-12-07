@@ -34,6 +34,17 @@ Download `oscreen-linux-packages` from a successful **OScreen display** run in G
 
 Add `include /usr/share/oscreen/sway.conf` once to your Sway configuration and start a fresh Sway session. Use this include in place of any existing `exec oscreen` entry, so the session starts only one controller. The package does not modify user settings, install a service, or load a kernel module. To remove it, delete the include and remove the `oscreen` package with `apt` or `dnf`. Old sessions keep their virtual output until they end.
 
+### FreeBSD development package
+
+On FreeBSD 14.4 amd64, use the `oscreen` binary from the **OScreen display** run's `oscreen-freebsd-amd64-display` artifact. From a checkout at the same commit, package that binary using the native `pkg` tool. These commands do not need root privileges.
+
+```sh
+mkdir -p dist-freebsd
+sh packaging/oscreen/test-freebsd.sh /path/to/oscreen dist-freebsd
+```
+
+With Sway already installed, run `pkg add dist-freebsd/oscreen-0.1.0.a0.pkg` as root. Add `include /usr/local/share/oscreen/sway.conf` once to your Sway configuration and start a fresh session. The package does not enable any service or edit session settings. To remove OScreen, delete the include and run `pkg delete oscreen` as root.
+
 ## Local video capture
 
 With `wf-recorder` and an FFmpeg build that includes the `libx264` encoder, run `oscreen --capture > screen.h264` inside Sway instead of starting the display-only controller. Only one OScreen controller runs per Sway session. The video is an Annex B H.264 stream at 1920 × 1080. The image is fitted into the frame without stretching, and source changes begin with fresh decoder headers and a keyframe. Status messages and recorder diagnostics go to stderr. No microphone or system audio is captured.

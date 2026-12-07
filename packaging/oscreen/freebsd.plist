@@ -1,0 +1,5 @@
+@owner root
+@group wheel
+@(,,0755) bin/oscreen
+@(,,0644) share/oscreen/sway.conf
+@(,,0644) share/licenses/oscreen/copyright

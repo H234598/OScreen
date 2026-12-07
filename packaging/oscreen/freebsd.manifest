@@ -1,0 +1,14 @@
+name: oscreen
+version: "0.1.0.a0"
+origin: multimedia/oscreen
+comment: "Virtual and primary display controller for Sway"
+desc: "Keeps a virtual 1920x1080 display available and selects the active primary display when present. Includes an opt-in Sway session startup snippet."
+maintainer: "54270221+H234598@users.noreply.github.com"
+www: "https://github.com/H234598/OScreen"
+prefix: "/usr/local"
+categories: [ multimedia ]
+licenselogic: single
+licenses: [ MIT ]
+deps: {
+    sway: { origin: "x11-wm/sway", version: "1.10.1" }
+}
