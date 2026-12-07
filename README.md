@@ -8,7 +8,7 @@ OScreen is a work-in-progress fork of UScreen. It is intended to make Android de
 - If a physical display is active, send the primary display to all connected devices. Otherwise, send the virtual display.
 - Automatically attach USB-connected Android devices that have authorized this computer for USB debugging. Connecting or disconnecting one device must not change the host's display topology or interrupt the other devices.
 - Use a 1920 × 1080 stream and 150% scaling by default. Fit the full image on each Android device without stretching or changing its system-wide display settings.
-- Support Fedora, Debian, Nobara and FreeBSD. Platform support will be listed as verified only after the actual display and USB path have been tested.
+- Support Fedora, Debian, Nobara, AlmaLinux, and FreeBSD. Platform support will be listed as verified only after the actual display and USB path have been tested.
 
 ## Source and status
 
@@ -26,7 +26,7 @@ Build the host controller with `cargo build --locked --release -p uscreen --bin 
 
 The controller keeps one virtual output at 1920 × 1080 and 150% scaling. It reports source changes as newline-delimited JSON. It selects the active physical display when one is available and the virtual display otherwise. Sway doesn't designate a primary display, so by default OScreen chooses the active physical connector whose name sorts first. To prefer a specific connector, change the startup command to, for example, `exec oscreen --primary eDP-1`. OScreen does not change the physical outputs.
 
-Development tests have exercised Sway startup, reuse of the virtual output after an OScreen restart, and local 1080p H.264 capture on Fedora 45, Debian 13, Nobara 44 (live system), and FreeBSD 14.4 (amd64). Source switching was tested with an emulated DRM output on Debian. These results do not cover other desktop environments, physical cable hotplug, or USB streaming.
+Development tests have exercised Sway startup, reuse of the virtual output after an OScreen restart, and local 1080p H.264 capture on Fedora 45, Debian 13, Nobara 44 (live system), AlmaLinux 10.3, and FreeBSD 14.4 (amd64). Source switching was tested with an emulated DRM output on Debian. These results do not cover other desktop environments, physical cable hotplug, or USB streaming.
 
 ## Local video capture
 
