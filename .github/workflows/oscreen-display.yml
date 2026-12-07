@@ -39,5 +39,24 @@ jobs:
           name: oscreen-linux-display
           path: target/release/oscreen
           if-no-files-found: error
-      - name: Check the FreeBSD host target
-        run: cargo check --locked --target x86_64-unknown-freebsd -p uscreen --bin oscreen
+      - name: Build the FreeBSD host
+        shell: bash
+        run: |
+          sysroot="$RUNNER_TEMP/freebsd-14.4"
+          archive="$RUNNER_TEMP/freebsd-14.4-base.txz"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$archive" https://download.freebsd.org/releases/amd64/amd64/14.4-RELEASE/base.txz
+          printf '%s  %s\n' 769f60a6eea2938ad6b7943cfbcc17dfaf7d1f7ba59a32b869a00349302df853 "$archive" | sha256sum --check
+          mkdir "$sysroot"
+          tar -xJf "$archive" -C "$sysroot" --no-same-owner
+
+          export CARGO_TARGET_X86_64_UNKNOWN_FREEBSD_LINKER=clang
+          export CARGO_TARGET_X86_64_UNKNOWN_FREEBSD_RUSTFLAGS="-Clink-arg=--target=x86_64-unknown-freebsd14.4 -Clink-arg=--sysroot=$sysroot -Clink-arg=-fuse-ld=lld"
+          cargo build --locked --release --target x86_64-unknown-freebsd -p uscreen --bin oscreen
+          readelf -h target/x86_64-unknown-freebsd/release/oscreen | grep -F 'UNIX - FreeBSD'
+          readelf -l target/x86_64-unknown-freebsd/release/oscreen | grep -F '/libexec/ld-elf.so.1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oscreen-freebsd-amd64-display
+          path: target/x86_64-unknown-freebsd/release/oscreen
+          if-no-files-found: error
