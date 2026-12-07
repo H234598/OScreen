@@ -26,6 +26,8 @@ Build the host controller with `cargo build --locked --release -p uscreen --bin 
 
 The controller keeps one virtual output at 1920 × 1080 and 150% scaling. It reports source changes as newline-delimited JSON. It selects the active physical display when one is available and the virtual display otherwise. Sway doesn't designate a primary display, so by default OScreen chooses the active physical connector whose name sorts first. To prefer a specific connector, change the startup command to, for example, `exec oscreen --primary eDP-1`. OScreen does not change the physical outputs.
 
+Development tests have exercised Sway startup, reuse of the virtual output after an OScreen restart, and local 1080p H.264 capture on Fedora 45, Debian 13, Nobara 44 (live system), and FreeBSD 14.4 (amd64). Source switching was tested with an emulated DRM output on Debian. These results do not cover other desktop environments, physical cable hotplug, or USB streaming.
+
 ## Local video capture
 
 With `wf-recorder` and an FFmpeg build that includes the `libx264` encoder, run `oscreen --capture > screen.h264` inside Sway instead of starting the display-only controller. Only one OScreen controller runs per Sway session. The video is an Annex B H.264 stream at 1920 × 1080. The image is fitted into the frame without stretching, and source changes begin with fresh decoder headers and a keyframe. Status messages and recorder diagnostics go to stderr. No microphone or system audio is captured.
