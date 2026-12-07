@@ -45,8 +45,9 @@ done
 "$booted"
 "${adb[@]}" install app/build/outputs/apk/debug/app-debug.apk
 "${adb[@]}" install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-result=$(timeout 60 "${adb[@]}" shell am instrument -w \
+result=$(timeout 60 "${adb[@]}" shell am instrument -w -r \
   org.telacore.oscreen.test/com.uscreen.OScreenVideoProbe)
+result=${result//$'\r'/}
 printf '%s\n' "$result"
 grep -Fxq 'INSTRUMENTATION_RESULT: stream=OSCREEN_RENDER_PASS red-blue-red 1920x1080' <<<"$result"
 grep -Fxq 'INSTRUMENTATION_CODE: -1' <<<"$result"
