@@ -25,7 +25,7 @@ emu_pid=$!
 
 cleanup() {
   if (( $? != 0 )); then
-    timeout 10 "${adb[@]}" logcat -d -s UScreenVideo MediaCodec CCodec AndroidRuntime || true
+    timeout 10 "${adb[@]}" logcat -d -s OScreenWindowProbe UScreenVideo MediaCodec CCodec AndroidRuntime || true
     tail -n 100 "$log"
   fi
   kill "$emu_pid" 2>/dev/null || true

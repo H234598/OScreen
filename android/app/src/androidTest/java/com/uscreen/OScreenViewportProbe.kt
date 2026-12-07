@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.SystemClock
+import android.util.Log
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -16,12 +17,14 @@ import org.json.JSONObject
 import java.io.DataInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.security.SecureRandom
 import kotlin.math.abs
 
 private data class Viewport(val windowWidth: Int, val windowHeight: Int,
                             val surfaceWidth: Int, val surfaceHeight: Int)
 private val tabletViewport = Viewport(1200, 900, 1200, 675)
+private const val windowProbeTag = "OScreenWindowProbe"
 
 private data class Layout(val window: Rect, val surface: Rect) {
     fun matches(expected: Viewport): Boolean =
@@ -73,27 +76,46 @@ internal fun verifyWindowRendering(instrumentation: Instrumentation): String {
         control.start(loopback, 8891)
         ServerSocket(VideoReceiver.PORT, 1, loopback).use { video ->
             video.soTimeout = 12_000
-            withDisplayActivity(instrumentation, token) { activity ->
-                val layout = awaitLayout(instrumentation, activity, tabletViewport)
+            val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
+            try {
+                instrumentation.targetContext.startActivity(displayIntent(instrumentation).putExtra("token", token))
                 video.accept().use { socket ->
                     socket.soTimeout = 5_000
                     val received = ByteArray(token.length)
                     DataInputStream(socket.getInputStream()).readFully(received)
                     check(received.contentEquals(token.toByteArray(Charsets.US_ASCII)))
-                    for ((asset, color) in replayScenes) {
-                        instrumentation.context.assets.open("$asset.packets").use {
-                            it.copyTo(socket.getOutputStream())
-                        }
-                        expectCompositedFrame(instrumentation, layout, color.name.lowercase())
+                    // Send the first frame before waiting for the UI, which
+                    // can stay busy showing "Waiting for the host" until video arrives.
+                    val (first, firstColor) = replayScenes.first()
+                    sendScene(instrumentation, socket, first)
+                    val activity = instrumentation.waitForMonitorWithTimeout(monitor, 10_000) as? MainActivity
+                        ?: error("OScreen activity did not start")
+                    val layout = awaitLayout(instrumentation, activity, tabletViewport)
+                    expectCompositedFrame(instrumentation, layout, first, firstColor)
+                    for ((asset, color) in replayScenes.drop(1)) {
+                        sendScene(instrumentation, socket, asset)
+                        expectCompositedFrame(instrumentation, layout, asset, color)
                     }
                 }
+            } finally {
+                monitor.lastActivity?.let { activity -> instrumentation.runOnMainSync { activity.finish() } }
+                instrumentation.removeMonitor(monitor)
             }
         }
     }
     return "OSCREEN_WINDOW_RENDER_PASS green-red-blue-green window=1200x900 surface=1200x675"
 }
 
-private fun expectCompositedFrame(instrumentation: Instrumentation, layout: Layout, expected: String) {
+private fun sendScene(instrumentation: Instrumentation, socket: Socket, asset: String) {
+    val size = instrumentation.context.assets.open("$asset.packets").use {
+        it.copyTo(socket.getOutputStream())
+    }
+    Log.i(windowProbeTag, "Sent $asset ($size bytes)")
+}
+
+private fun expectCompositedFrame(instrumentation: Instrumentation, layout: Layout,
+                                  asset: String, color: ReplayColor) {
+    val expected = color.name.lowercase()
     val window = layout.window
     val surface = layout.surface
     val deadline = SystemClock.elapsedRealtime() + 8_000
@@ -110,14 +132,17 @@ private fun expectCompositedFrame(instrumentation: Instrumentation, layout: Layo
                 val bottom = hue(screenshot.getPixel(surface.centerX(), (window.bottom + surface.bottom) / 2))
                 observed = "center=$center side=$side top=$top bottom=$bottom"
                 if (center == expected && side == (if (expected == "blue") "blue" else "black") &&
-                    top == "black" && bottom == "black") return
+                    top == "black" && bottom == "black") {
+                    Log.i(windowProbeTag, "Observed $asset in the composited window")
+                    return
+                }
             } finally {
                 screenshot.recycle()
             }
         }
         SystemClock.sleep(80)
     }
-    error("Expected $expected in the app screenshot, last observed $observed")
+    error("Expected $asset ($expected) in the app screenshot, last observed $observed")
 }
 
 private fun hue(pixel: Int): String {
@@ -133,12 +158,11 @@ private fun hue(pixel: Int): String {
     }
 }
 
-private fun <T> withDisplayActivity(instrumentation: Instrumentation, token: String? = null,
-                                    probe: (MainActivity) -> T): T {
-    val intent = Intent(instrumentation.targetContext, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    if (token != null) intent.putExtra("token", token)
-    val activity = instrumentation.startActivitySync(intent) as MainActivity
+private fun displayIntent(instrumentation: Instrumentation): Intent =
+    Intent(instrumentation.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+private fun <T> withDisplayActivity(instrumentation: Instrumentation, probe: (MainActivity) -> T): T {
+    val activity = instrumentation.startActivitySync(displayIntent(instrumentation)) as MainActivity
     try {
         return probe(activity)
     } finally {
