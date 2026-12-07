@@ -11,6 +11,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 
 class OScreenVideoProbe : Instrumentation() {
+    private enum class Chroma { GREEN, RED, BLUE }
+
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         start()
@@ -21,7 +23,7 @@ class OScreenVideoProbe : Instrumentation() {
         val code = try {
             check(BuildConfig.OSCREEN)
             verifySourceChanges()
-            result.putString("stream", "OSCREEN_RENDER_PASS red-blue-red 1920x1080")
+            result.putString("stream", "OSCREEN_RENDER_PASS green-red-blue-green 1920x1080")
             Activity.RESULT_OK
         } catch (failure: Exception) {
             result.putString("failure", failure.stackTraceToString())
@@ -41,11 +43,16 @@ class OScreenVideoProbe : Instrumentation() {
                     receiver.setOutputSurface(reader.surface)
                     receiver.start()
                     server.accept().use { socket ->
-                        for (scene in listOf("red-physical", "blue-virtual", "red-return")) {
+                        for ((scene, chroma) in listOf(
+                            "green-primary" to Chroma.GREEN,
+                            "red-fallback" to Chroma.RED,
+                            "blue-virtual" to Chroma.BLUE,
+                            "green-return" to Chroma.GREEN,
+                        )) {
                             context.assets.open("$scene.packets").use {
                                 it.copyTo(socket.getOutputStream())
                             }
-                            expectScene(reader, scene, red = scene != "blue-virtual")
+                            expectScene(reader, scene, chroma)
                         }
                     }
                 } finally {
@@ -56,7 +63,7 @@ class OScreenVideoProbe : Instrumentation() {
         }
     }
 
-    private fun expectScene(reader: ImageReader, scene: String, red: Boolean) {
+    private fun expectScene(reader: ImageReader, scene: String, chroma: Chroma) {
         val deadline = SystemClock.elapsedRealtime() + 8_000
         var observed = "no frames"
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -67,13 +74,17 @@ class OScreenVideoProbe : Instrumentation() {
             }
             image.use {
                 check(it.width == 1920 && it.height == 1080)
+                val y = sample(it, 0, 960, 540)
                 val u = sample(it, 1, 960, 540)
                 val v = sample(it, 2, 960, 540)
                 val edge = sample(it, 0, 32, 540)
-                observed = "center U=$u V=$v, edge Y=$edge"
+                observed = "center Y=$y U=$u V=$v, edge Y=$edge"
                 // Physical input is pillarboxed, virtual input fills the frame.
-                val matches = if (red) v - u > 60 && edge < 25
-                    else u - v > 60 && edge > 25
+                val matches = when (chroma) {
+                    Chroma.GREEN -> y > 100 && u < 95 && v < 90 && edge < 25
+                    Chroma.RED -> v - u > 60 && edge < 25
+                    Chroma.BLUE -> u - v > 60 && edge > 25
+                }
                 if (matches) return
             }
         }
