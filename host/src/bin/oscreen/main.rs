@@ -287,6 +287,13 @@ async fn main() -> Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn android_capture_is_a_separate_live_output_mode() {
+        assert!(Args::try_parse_from(["oscreen", "--capture-android"]).is_ok());
+        assert!(Args::try_parse_from(["oscreen", "--capture-android", "--capture"]).is_err());
+        assert!(Args::try_parse_from(["oscreen", "--capture-android", "--once"]).is_err());
+    }
+
     fn output(name: &str, active: bool) -> Output {
         Output {
             name: name.into(),
