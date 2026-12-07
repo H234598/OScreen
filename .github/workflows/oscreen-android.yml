@@ -1,0 +1,47 @@
+name: OScreen Android
+
+on:
+  push:
+    branches: [main, feat/oscreen-sway]
+    paths:
+      - .github/workflows/oscreen-android.yml
+      - android/**
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: temurin
+      - name: Test and build OScreen
+        working-directory: android
+        run: bash ./gradlew --no-daemon -Poscreen=true :app:testDebugUnitTest :app:assembleDebug
+      - name: Check both application identities
+        working-directory: android
+        shell: bash
+        run: |
+          aapt=$(find "${ANDROID_HOME:?}/build-tools" -type f -name aapt -print | sort -V | tail -n 1)
+          test -x "$aapt"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          oscreen=$("$aapt" dump badging "$apk")
+          grep -Fq "package: name='org.telacore.oscreen'" <<<"$oscreen"
+          grep -Fq "application-label:'OScreen Display'" <<<"$oscreen"
+          cp "$apk" "$RUNNER_TEMP/oscreen-debug.apk"
+
+          bash ./gradlew --no-daemon :app:assembleDebug
+          uscreen=$("$aapt" dump badging "$apk")
+          grep -Fq "package: name='com.uscreen'" <<<"$uscreen"
+          grep -Fq "application-label:'UScreen Display'" <<<"$uscreen"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oscreen-android-debug
+          path: ${{ runner.temp }}/oscreen-debug.apk
+          if-no-files-found: error
