@@ -11,17 +11,22 @@ val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
+val oscreenEdition = providers.gradleProperty("oscreen").orNull == "true"
+val displayProduct = if (oscreenEdition) "OScreen" else "UScreen"
 
 android {
     namespace = "com.uscreen"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.uscreen"
+        applicationId = if (oscreenEdition) "org.telacore.oscreen" else "com.uscreen"
         minSdk = 27
         targetSdk = 34
-        versionCode = 22
-        versionName = "1.2.13"
+        versionCode = if (oscreenEdition) 1 else 22
+        versionName = if (oscreenEdition) "0.1.0-dev" else "1.2.13"
+        manifestPlaceholders["displayLabel"] = "$displayProduct Display"
+        buildConfigField("boolean", "OSCREEN", oscreenEdition.toString())
+        buildConfigField("String", "DISPLAY_PRODUCT", "\"$displayProduct\"")
     }
 
     if (keystoreProps.isNotEmpty()) {
@@ -51,6 +56,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {

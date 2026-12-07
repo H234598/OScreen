@@ -35,7 +35,7 @@ class StreamingService : Service() {
         )
 
         val notification = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("UScreen Active")
+            .setContentTitle("${BuildConfig.DISPLAY_PRODUCT} Active")
             .setContentText("Streaming display to this device")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentIntent(pendingIntent)
@@ -127,10 +127,10 @@ class StreamingService : Service() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "UScreen Streaming",
+            "${BuildConfig.DISPLAY_PRODUCT} Streaming",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Keeps UScreen alive while streaming"
+            description = "Keeps ${BuildConfig.DISPLAY_PRODUCT} alive while streaming"
             setShowBadge(false)
         }
         val nm = getSystemService(NotificationManager::class.java)

@@ -25,9 +25,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -66,7 +68,7 @@ class MainActivity : ComponentActivity() {
         videoReceiver?.onFrameRendered = { seq, decodeUs ->
             touchCapture?.sendRendered(seq, decodeUs)
             // First frame ever on screen: say thanks once, then never again.
-            if (!prefs.thankedOnce) {
+            if (!BuildConfig.OSCREEN && !prefs.thankedOnce) {
                 prefs.thankedOnce = true
                 runOnUiThread { showThanks = true }
             }
@@ -126,8 +128,14 @@ class MainActivity : ComponentActivity() {
             val wMm = maxOf(mmA, mmB).roundToInt()
             val hMm = minOf(mmA, mmB).roundToInt()
             touchCapture?.setNativeResolution(w, h, wMm, hMm)
-            videoReceiver?.formatWidth = w
-            videoReceiver?.formatHeight = h
+            if (!BuildConfig.OSCREEN) {
+                videoReceiver?.formatWidth = w
+                videoReceiver?.formatHeight = h
+            }
+        }
+        if (BuildConfig.OSCREEN) {
+            videoReceiver?.formatWidth = OScreenCanvas.WIDTH
+            videoReceiver?.formatHeight = OScreenCanvas.HEIGHT
         }
 
         setContent {
@@ -349,7 +357,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // One check per process, when the app comes to the front. It is a
         // single small request and the answer changes about once a month.
-        if (!updateChecked) {
+        if (!BuildConfig.OSCREEN && !updateChecked) {
             updateChecked = true
             val cur = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "0" } catch (_: Exception) { "0" }
             Thread {
@@ -455,7 +463,8 @@ fun UScreenMain(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // Video surface — fills entire screen
+        // UScreen matches the tablet's native geometry. OScreen fits one
+        // common video canvas without stretching it to the tablet's shape.
         AndroidView(
             factory = { ctx ->
                 SurfaceView(ctx).apply {
@@ -478,7 +487,15 @@ fun UScreenMain(
                     )
                 }
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = if (BuildConfig.OSCREEN) {
+                Modifier.align(Alignment.Center).layout { measurable, constraints ->
+                    val size = OScreenCanvas.fit(constraints.maxWidth, constraints.maxHeight)
+                    val video = measurable.measure(Constraints.fixed(size.width, size.height))
+                    layout(size.width, size.height) { video.place(0, 0) }
+                }
+            } else {
+                Modifier.fillMaxSize()
+            }
         )
 
         // Pen-only: there is no picture coming, so say so instead of leaving
@@ -721,13 +738,13 @@ private fun ConnectionScreen() {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "UScreen",
+                text = BuildConfig.DISPLAY_PRODUCT,
                 fontSize = 42.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
             Text(
-                text = "USB second display",
+                text = if (BuildConfig.OSCREEN) "USB display" else "USB second display",
                 fontSize = 15.sp,
                 color = AccentSoft
             )
@@ -756,7 +773,7 @@ private fun ConnectionScreen() {
                     Text(
                         text = "1. Connect the USB cable\n" +
                             "2. Allow USB debugging if asked\n" +
-                            "3. Make sure uscreen is running on your PC",
+                            "3. Make sure ${BuildConfig.DISPLAY_PRODUCT} is running on your PC",
                         fontSize = 13.sp,
                         lineHeight = 22.sp,
                         color = Color(0xFF9A9AAE),

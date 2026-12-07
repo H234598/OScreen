@@ -24,7 +24,7 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="UScreen Display"
+        android:label="${displayLabel}"
         android:supportsRtl="true"
         android:theme="@style/Theme.UScreen"
         android:usesCleartextTraffic="true"
