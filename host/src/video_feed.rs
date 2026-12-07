@@ -1,7 +1,7 @@
-use std::{io, sync::{Arc, Mutex}};
+use std::{io, mem, sync::{Arc, Mutex}};
 
 use bytes::Bytes;
-use tokio::io::AsyncWrite;
+use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::broadcast;
 
 const LIVE_FRAMES: usize = 32;
@@ -144,9 +144,81 @@ impl VideoFeed {
     }
 
     /// Write one independent Android video stream to an already selected sink.
-    pub async fn write_android(self: Arc<Self>, _output: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
-        Ok(())
+    /// The caller owns transport setup, authorization, write deadlines, and cancellation.
+    pub async fn write_android(self: Arc<Self>, output: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+        use broadcast::error::RecvError;
+
+        let mut subscription = self.subscribe();
+        let mut bootstrap = mem::take(&mut subscription.bootstrap).into_iter();
+        let feed = Arc::downgrade(&self);
+        drop(self);
+        let current_generation = || {
+            let source = feed.upgrade()?;
+            let generation = source.state.lock().expect("video feed lock poisoned").generation;
+            Some(generation)
+        };
+
+        let mut ready = None;
+        let mut sequence = 0u32;
+        loop {
+            let frame = if let Some(frame) = bootstrap.next() {
+                frame
+            } else {
+                match subscription.live.recv().await {
+                    Ok(Event::Frame(frame)) => frame,
+                    Ok(Event::Reset(_)) => {
+                        ready = None;
+                        continue;
+                    }
+                    Err(RecvError::Lagged(_)) => {
+                        let Some(source) = feed.upgrade() else { return Ok(()) };
+                        subscription = source.subscribe();
+                        bootstrap = mem::take(&mut subscription.bootstrap).into_iter();
+                        ready = None;
+                        continue;
+                    }
+                    Err(RecvError::Closed) => return Ok(()),
+                }
+            };
+
+            let generation = Some(frame.generation);
+            if current_generation() != generation {
+                ready = None;
+                continue;
+            }
+            if ready != generation {
+                let Some(config) = frame.decoder_config() else { continue };
+                write_android_packet(output, None, config).await?;
+                ready = generation;
+                if current_generation() != generation {
+                    ready = None;
+                    continue;
+                }
+            }
+            write_android_packet(output, Some(sequence), &frame.data).await?;
+            output.flush().await?;
+            sequence = sequence.wrapping_add(1);
+        }
     }
+}
+
+async fn write_android_packet(
+    output: &mut (impl AsyncWrite + Unpin),
+    sequence: Option<u32>,
+    payload: &[u8],
+) -> io::Result<()> {
+    let mut header = [0; 9];
+    let header_len = if let Some(sequence) = sequence {
+        header[4] = 1;
+        header[5..9].copy_from_slice(&sequence.to_be_bytes());
+        9
+    } else {
+        5
+    };
+    let body_len = (header_len - 4 + payload.len()) as u32;
+    header[..4].copy_from_slice(&body_len.to_be_bytes());
+    output.write_all(&header[..header_len]).await?;
+    output.write_all(payload).await
 }
 
 #[cfg(test)]
