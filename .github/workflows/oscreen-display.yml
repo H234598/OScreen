@@ -23,6 +23,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-freebsd
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -37,3 +39,5 @@ jobs:
           name: oscreen-linux-display
           path: target/release/oscreen
           if-no-files-found: error
+      - name: Check the FreeBSD host target
+        run: cargo check --locked --target x86_64-unknown-freebsd -p uscreen --bin oscreen
