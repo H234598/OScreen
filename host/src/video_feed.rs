@@ -16,6 +16,13 @@ pub struct Frame {
     pub keyframe: bool,
 }
 
+impl Frame {
+    /// Annex B SPS and PPS for the receiver's codec configuration packet.
+    pub fn decoder_config(&self) -> Option<&[u8]> {
+        None
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Event {
     Reset(u64),
@@ -159,6 +166,47 @@ mod tests {
         assert!(feed.subscribe().bootstrap.is_empty());
         assert!(feed.publish(new, key()));
         assert_eq!(feed.subscribe().bootstrap, [frame(new, key(), true)]);
+    }
+
+    #[test]
+    fn decoder_config_tracks_the_source_and_excludes_picture_data() {
+        let feed = VideoFeed::new();
+        let old = feed.reset();
+        assert!(feed.publish(old, key()));
+        let mut existing = feed.subscribe();
+        let new = feed.reset();
+        assert_eq!(existing.live.try_recv().unwrap(), Event::Reset(new));
+        assert!(feed.subscribe().bootstrap.is_empty());
+
+        let changed = Bytes::from_static(&[
+            0, 0, 1, 0x09, 0x10, // access-unit delimiter
+            0, 0, 1, 0x67, 0x42, // SPS
+            0, 0, 0, 1, 0x68, 0xce, // PPS
+            0, 0, 1, 0x65, 0x88, // IDR
+        ]);
+        assert!(feed.publish(new, changed.clone()));
+        assert!(feed.publish(new, delta()));
+        let expected = [0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, 0xce];
+        let later = feed.subscribe();
+        assert_eq!(later.bootstrap[0].decoder_config(), Some(expected.as_slice()));
+        assert_eq!(later.bootstrap[0].data, changed);
+        assert_eq!(later.bootstrap[1].decoder_config(), None);
+        let Event::Frame(live) = existing.live.try_recv().unwrap() else { panic!("expected a frame") };
+        assert_eq!(live.decoder_config(), Some(expected.as_slice()));
+    }
+
+    #[test]
+    fn maximum_frame_payload_leaves_room_for_the_wire_sequence() {
+        let feed = VideoFeed::new();
+        let generation = feed.reset();
+        assert!(feed.publish(generation, key()));
+        let mut bytes = delta().to_vec();
+        // Android allows 8 MiB plus a type byte per packet body, including a
+        // four-byte sequence number on frame packets.
+        bytes.resize(8 * 1024 * 1024 - 4, 0x55);
+        assert!(feed.publish(generation, Bytes::copy_from_slice(&bytes)));
+        bytes.push(0x55);
+        assert!(!feed.publish(generation, Bytes::from(bytes)));
     }
 
     #[test]
