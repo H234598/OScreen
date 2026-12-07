@@ -1,0 +1,11 @@
+Package: oscreen
+Version: 0.1.0~dev1
+Section: video
+Priority: optional
+Architecture: amd64
+Depends: libc6 (>= 2.39), libgcc-s1, sway (>= 1.10.1)
+Maintainer: OScreen maintainers <54270221+H234598@users.noreply.github.com>
+Homepage: https://github.com/H234598/OScreen
+Description: Virtual and primary display controller for Sway
+ Keeps a virtual 1920x1080 display available and selects the active primary
+ display when present. Includes an opt-in Sway session startup snippet.

@@ -28,6 +28,12 @@ The controller keeps one virtual output at 1920 × 1080 and 150% scaling. It rep
 
 Development tests have exercised Sway startup, reuse of the virtual output after an OScreen restart, and local 1080p H.264 capture on Fedora 45, Debian 13, Nobara 44 (live system), AlmaLinux 10.3, and FreeBSD 14.4 (amd64). Source switching was tested with an emulated DRM output on Debian. These results do not cover other desktop environments, physical cable hotplug, or USB streaming.
 
+### Linux development packages
+
+Download `oscreen-linux-packages` from a successful **OScreen display** run in GitHub Actions. This artifact contains an amd64 `.deb` and an x86-64 `.rpm`. On Debian 13 use `sudo apt install ./oscreen_*_amd64.deb`. On Fedora, Nobara, or AlmaLinux 10 use `sudo dnf install ./oscreen-*.x86_64.rpm`. The packages need Sway 1.10.1 or later from your distribution or an already configured repository. Capture tools are optional and can be installed separately as described below.
+
+Add `include /usr/share/oscreen/sway.conf` once to your Sway configuration and start a fresh Sway session. Use this include in place of any existing `exec oscreen` entry, so the session starts only one controller. The package does not modify user settings, install a service, or load a kernel module. To remove it, delete the include and remove the `oscreen` package with `apt` or `dnf`. Old sessions keep their virtual output until they end.
+
 ## Local video capture
 
 With `wf-recorder` and an FFmpeg build that includes the `libx264` encoder, run `oscreen --capture > screen.h264` inside Sway instead of starting the display-only controller. Only one OScreen controller runs per Sway session. The video is an Annex B H.264 stream at 1920 × 1080. The image is fitted into the frame without stretching, and source changes begin with fresh decoder headers and a keyframe. Status messages and recorder diagnostics go to stderr. No microphone or system audio is captured.

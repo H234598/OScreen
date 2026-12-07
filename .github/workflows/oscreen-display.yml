@@ -5,6 +5,8 @@ on:
     branches: [main, feat/oscreen-sway]
     paths:
       - .github/workflows/oscreen-display.yml
+      - packaging/oscreen/**
+      - packaging/sway/oscreen.conf
       - host/src/bin/oscreen/**
       - host/src/lib.rs
       - host/src/avi.rs
@@ -38,6 +40,20 @@ jobs:
         with:
           name: oscreen-linux-display
           path: target/release/oscreen
+          if-no-files-found: error
+      - name: Build and verify Linux packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends rpm cpio shellcheck
+          shellcheck packaging/oscreen/*.sh
+          mkdir "$RUNNER_TEMP/oscreen-linux-packages"
+          bash packaging/oscreen/test-linux.sh target/release/oscreen "$RUNNER_TEMP/oscreen-linux-packages"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oscreen-linux-packages
+          path: |
+            ${{ runner.temp }}/oscreen-linux-packages/*.deb
+            ${{ runner.temp }}/oscreen-linux-packages/*.rpm
           if-no-files-found: error
       - name: Build the FreeBSD host
         shell: bash
