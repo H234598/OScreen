@@ -10,8 +10,16 @@ import android.os.SystemClock
 import java.net.InetAddress
 import java.net.ServerSocket
 
+internal enum class ReplayColor { GREEN, RED, BLUE }
+
+internal val replayScenes = listOf(
+    "green-primary" to ReplayColor.GREEN,
+    "red-fallback" to ReplayColor.RED,
+    "blue-virtual" to ReplayColor.BLUE,
+    "green-return" to ReplayColor.GREEN,
+)
+
 class OScreenVideoProbe : Instrumentation() {
-    private enum class Chroma { GREEN, RED, BLUE }
     private var viewport: String? = null
 
     override fun onCreate(arguments: Bundle?) {
@@ -28,6 +36,8 @@ class OScreenVideoProbe : Instrumentation() {
             if (profile == null) {
                 verifySourceChanges()
                 result.putString("stream", "OSCREEN_RENDER_PASS green-red-blue-green 1920x1080")
+            } else if (profile == "rendered") {
+                result.putString("window_render", verifyWindowRendering(this))
             } else {
                 result.putString("viewport", verifyViewport(this, profile))
             }
@@ -50,12 +60,7 @@ class OScreenVideoProbe : Instrumentation() {
                     receiver.setOutputSurface(reader.surface)
                     receiver.start()
                     server.accept().use { socket ->
-                        for ((scene, chroma) in listOf(
-                            "green-primary" to Chroma.GREEN,
-                            "red-fallback" to Chroma.RED,
-                            "blue-virtual" to Chroma.BLUE,
-                            "green-return" to Chroma.GREEN,
-                        )) {
+                        for ((scene, chroma) in replayScenes) {
                             context.assets.open("$scene.packets").use {
                                 it.copyTo(socket.getOutputStream())
                             }
@@ -70,7 +75,7 @@ class OScreenVideoProbe : Instrumentation() {
         }
     }
 
-    private fun expectScene(reader: ImageReader, scene: String, chroma: Chroma) {
+    private fun expectScene(reader: ImageReader, scene: String, chroma: ReplayColor) {
         val deadline = SystemClock.elapsedRealtime() + 8_000
         var observed = "no frames"
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -88,9 +93,9 @@ class OScreenVideoProbe : Instrumentation() {
                 observed = "center Y=$y U=$u V=$v, edge Y=$edge"
                 // Physical input is pillarboxed, virtual input fills the frame.
                 val matches = when (chroma) {
-                    Chroma.GREEN -> y > 100 && u < 95 && v < 90 && edge < 25
-                    Chroma.RED -> v - u > 60 && edge < 25
-                    Chroma.BLUE -> u - v > 60 && edge > 25
+                    ReplayColor.GREEN -> y > 100 && u < 95 && v < 90 && edge < 25
+                    ReplayColor.RED -> v - u > 60 && edge < 25
+                    ReplayColor.BLUE -> u - v > 60 && edge > 25
                 }
                 if (matches) return
             }

@@ -76,3 +76,5 @@ run_probe 'viewport=OSCREEN_VIEWPORT_PASS tablet window=1200x900 surface=1200x67
 "${adb[@]}" shell wm size 1600x720
 "${adb[@]}" shell wm size
 run_probe 'viewport=OSCREEN_VIEWPORT_PASS wide window=1600x720 surface=1280x720 centered' -e viewport wide
+"${adb[@]}" shell wm size 1200x900
+run_probe 'window_render=OSCREEN_WINDOW_RENDER_PASS green-red-blue-green window=1200x900 surface=1200x675' -e viewport rendered
