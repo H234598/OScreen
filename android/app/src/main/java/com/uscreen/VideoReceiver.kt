@@ -216,7 +216,10 @@ class VideoReceiver {
     private var scope: CoroutineScope? = null
 
     fun setSurface(surfaceView: SurfaceView) {
-        val surface = surfaceView.holder.surface
+        setOutputSurface(surfaceView.holder.surface)
+    }
+
+    internal fun setOutputSurface(surface: Surface?) {
         if (surface == null || !surface.isValid) {
             Log.w(TAG, "Surface not ready yet")
             return

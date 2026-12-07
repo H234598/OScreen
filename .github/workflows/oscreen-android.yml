@@ -13,6 +13,7 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +24,10 @@ jobs:
           distribution: temurin
       - name: Test and build OScreen
         working-directory: android
-        run: bash ./gradlew --no-daemon -Poscreen=true :app:testDebugUnitTest :app:assembleDebug
+        run: bash ./gradlew --no-daemon -Poscreen=true :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify decoded pixels in an Android 11 emulator
+        working-directory: android
+        run: bash ci/test-video-emulator.sh
       - name: Check both application identities
         working-directory: android
         shell: bash

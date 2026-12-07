@@ -27,6 +27,7 @@ android {
         manifestPlaceholders["displayLabel"] = "$displayProduct Display"
         buildConfigField("boolean", "OSCREEN", oscreenEdition.toString())
         buildConfigField("String", "DISPLAY_PRODUCT", "\"$displayProduct\"")
+        if (oscreenEdition) testInstrumentationRunner = "com.uscreen.OScreenVideoProbe"
     }
 
     if (keystoreProps.isNotEmpty()) {
