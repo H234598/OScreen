@@ -30,4 +30,8 @@ The controller keeps one virtual output at 1920 × 1080 and 150% scaling. It rep
 
 With `wf-recorder` and an FFmpeg build that includes the `libx264` encoder, run `oscreen --capture > screen.h264` inside Sway instead of starting the display-only controller. Only one OScreen controller runs per Sway session. The video is an Annex B H.264 stream at 1920 × 1080. The image is fitted into the frame without stretching, and source changes begin with fresh decoder headers and a keyframe. Status messages and recorder diagnostics go to stderr. No microphone or system audio is captured.
 
-The display controller and local video capture are working parts of OScreen. Android attachment and transport are not implemented yet. The inherited build and installation instructions are for [UScreen](USCREEN.md). There is no OScreen release yet.
+The display controller and local video capture are working parts of OScreen. The inherited build and installation instructions are for [UScreen](USCREEN.md). There is no OScreen release yet.
+
+## Android development build
+
+From `android/`, run `bash ./gradlew -Poscreen=true :app:assembleDebug` to build the separate `org.telacore.oscreen` app. Without `-Poscreen=true`, the build still targets `com.uscreen`. The OScreen app fits the full 1920 × 1080 canvas into the available screen space and centers it without changing Android's display settings. Automatic USB attachment and host-to-app transport are not implemented yet, so the APK alone is not a usable external monitor.
