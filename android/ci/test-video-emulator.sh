@@ -4,8 +4,13 @@ set -euo pipefail
 image='system-images;android-30;google_apis;x86_64'
 serial=emulator-5554
 log="${RUNNER_TEMP:?}/oscreen-emulator.log"
-sdkmanager emulator "$image"
-avdmanager create avd --name oscreen-video --package "$image" <<<no
+tools_bin="${ANDROID_HOME:?}/cmdline-tools/latest/bin"
+if [[ ! -x $tools_bin/sdkmanager ]]; then
+  sdkmanager_path=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)
+  tools_bin=$(dirname "${sdkmanager_path:?Android command line tools not found}")
+fi
+"$tools_bin/sdkmanager" emulator "$image"
+"$tools_bin/avdmanager" create avd --name oscreen-video --package "$image" <<<no
 sudo chown "$(id -u)" /dev/kvm
 "$ANDROID_HOME/emulator/emulator" -avd oscreen-video -port 5554 -no-window \
   -no-audio -no-snapshot -no-boot-anim -gpu software >"$log" 2>&1 &
