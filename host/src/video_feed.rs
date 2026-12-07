@@ -6,7 +6,8 @@ use tokio::sync::broadcast;
 const LIVE_FRAMES: usize = 32;
 const MAX_BOOTSTRAP_FRAMES: usize = 64;
 const MAX_BOOTSTRAP_BYTES: usize = 16 * 1024 * 1024;
-const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
+// The Android frame size limit also counts the four-byte wire sequence.
+const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024 - 4;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Frame {
@@ -14,12 +15,13 @@ pub struct Frame {
     pub data: Bytes,
     /// An IDR carrying SPS and PPS, usable as the start of a new decoder.
     pub keyframe: bool,
+    decoder_config: Option<Bytes>,
 }
 
 impl Frame {
     /// Annex B SPS and PPS for the receiver's codec configuration packet.
     pub fn decoder_config(&self) -> Option<&[u8]> {
-        None
+        self.decoder_config.as_deref()
     }
 }
 
@@ -59,22 +61,39 @@ impl State {
         } else if self.bootstrap.is_empty() {
             return;
         }
+        let frame_bytes = frame.data.len() + frame.decoder_config().map_or(0, <[u8]>::len);
         if self.bootstrap.len() == MAX_BOOTSTRAP_FRAMES
-            || self.bootstrap_bytes + frame.data.len() > MAX_BOOTSTRAP_BYTES
+            || self.bootstrap_bytes + frame_bytes > MAX_BOOTSTRAP_BYTES
         {
             self.clear_bootstrap();
         } else {
-            self.bootstrap_bytes += frame.data.len();
+            self.bootstrap_bytes += frame_bytes;
             self.bootstrap.push(frame.clone());
         }
     }
 }
 
-fn h264_flags(data: &[u8]) -> u32 {
+fn h264_access_unit(data: &[u8]) -> (u32, Vec<&[u8]>) {
     // Both three- and four-byte Annex B markers end in the same three bytes.
-    data.windows(4)
-        .filter(|window| window[..3] == [0, 0, 1])
-        .fold(0, |flags, window| flags | (1 << (window[3] & 31)))
+    let mut units = data
+        .windows(4)
+        .enumerate()
+        .filter(|(_, window)| window[..3] == [0, 0, 1])
+        .map(|(index, window)| {
+            let prefix = index - usize::from(index > 0 && data[index - 1] == 0);
+            (prefix, window[3] & 31)
+        })
+        .peekable();
+    let mut flags = 0;
+    let mut config = Vec::new();
+    while let Some((start, kind)) = units.next() {
+        flags |= 1 << kind;
+        if matches!(kind, 7 | 8) {
+            let end = units.peek().map_or(data.len(), |&(next, _)| next);
+            config.push(&data[start..end]);
+        }
+    }
+    (flags, config)
 }
 
 impl VideoFeed {
@@ -100,14 +119,15 @@ impl VideoFeed {
         if data.len() > MAX_FRAME_BYTES {
             return false;
         }
-        let flags = h264_flags(&data);
+        let (flags, config) = h264_access_unit(&data);
         let keyframe = flags & JOINABLE == JOINABLE;
+        let decoder_config = keyframe.then(|| Bytes::from(config.concat()));
         let mut state = self.state.lock().expect("video feed lock poisoned");
         if generation != state.generation || flags & VCL == 0 || (!state.started && !keyframe) {
             return false;
         }
         state.started = true;
-        let frame = Frame { generation, data, keyframe };
+        let frame = Frame { generation, data, keyframe, decoder_config };
         state.remember(&frame);
         let _ = self.tx.send(Event::Frame(frame));
         true
@@ -136,7 +156,8 @@ mod tests {
     }
 
     fn frame(generation: u64, data: Bytes, keyframe: bool) -> Frame {
-        Frame { generation, data, keyframe }
+        let decoder_config = keyframe.then(|| Bytes::from_static(&[0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 1]));
+        Frame { generation, data, keyframe, decoder_config }
     }
 
     #[test]
