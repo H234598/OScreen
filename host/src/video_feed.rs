@@ -1,6 +1,7 @@
-use std::sync::Mutex;
+use std::{io, sync::{Arc, Mutex}};
 
 use bytes::Bytes;
+use tokio::io::AsyncWrite;
 use tokio::sync::broadcast;
 
 const LIVE_FRAMES: usize = 32;
@@ -141,6 +142,11 @@ impl VideoFeed {
             live: self.tx.subscribe(),
         }
     }
+
+    /// Write one independent Android video stream to an already selected sink.
+    pub async fn write_android(self: Arc<Self>, _output: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -257,5 +263,65 @@ mod tests {
         assert!(feed.subscribe().bootstrap.is_empty());
         assert!(feed.publish(generation, key()));
         assert_eq!(feed.subscribe().bootstrap, [frame(generation, key(), true)]);
+    }
+
+    async fn read_body(input: &mut tokio::io::DuplexStream) -> Vec<u8> {
+        use tokio::{io::AsyncReadExt, time::{timeout, Duration}};
+        timeout(Duration::from_secs(2), async {
+            let size = input.read_u32().await.expect("expected a video packet length");
+            assert!((1..=64).contains(&size), "unexpected test packet size {size}");
+            let mut body = vec![0; size as usize];
+            input.read_exact(&mut body).await.expect("expected a complete video packet");
+            body
+        }).await.expect("video packet did not arrive")
+    }
+
+    fn receiver(feed: &Arc<VideoFeed>, buffer: usize) -> tokio::io::DuplexStream {
+        let feed = Arc::clone(feed);
+        let (mut output, input) = tokio::io::duplex(buffer);
+        tokio::spawn(async move { let _ = feed.write_android(&mut output).await; });
+        input
+    }
+
+    #[tokio::test]
+    async fn android_late_join_sends_decoder_config_before_frames_without_waiting_for_a_redraw() {
+        let feed = Arc::new(VideoFeed::new());
+        let generation = feed.reset();
+        assert!(feed.publish(generation, key()));
+        assert!(feed.publish(generation, delta()));
+        let mut input = receiver(&feed, 64);
+        assert_eq!(read_body(&mut input).await, [0, 0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 1]);
+        assert_eq!(read_body(&mut input).await, [1, 0, 0, 0, 0, 0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 1, 0, 0, 1, 0x65, 1]);
+        assert_eq!(read_body(&mut input).await, [1, 0, 0, 0, 1, 0, 0, 1, 0x41, 1]);
+    }
+
+    #[tokio::test]
+    async fn android_slow_receiver_can_restart_on_the_new_source_without_stalling_another() {
+        let feed = Arc::new(VideoFeed::new());
+        let old = feed.reset();
+        assert!(feed.publish(old, key()));
+        let mut slow = receiver(&feed, 16);
+        assert_eq!(read_body(&mut slow).await, [0, 0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 1]);
+        use tokio::io::AsyncReadExt;
+        let mut in_flight = [0; 5];
+        tokio::time::timeout(std::time::Duration::from_secs(2), slow.read_exact(&mut in_flight)).await.unwrap().unwrap();
+        assert_eq!(in_flight, [0, 0, 0, 21, 1]);
+        for _ in 0..(LIVE_FRAMES + 1) {
+            assert!(feed.publish(old, delta()));
+        }
+        let new = feed.reset();
+        let changed = Bytes::from_static(&[0, 0, 1, 0x67, 2, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x65, 4]);
+        assert!(feed.publish(new, changed));
+        let mut fresh = receiver(&feed, 64);
+        let config = [0, 0, 0, 1, 0x67, 2, 0, 0, 1, 0x68, 3];
+        assert_eq!(read_body(&mut fresh).await, config);
+        assert_eq!(read_body(&mut fresh).await, [1, 0, 0, 0, 0, 0, 0, 1, 0x67, 2, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x65, 4]);
+
+        let mut rest = [0; 20];
+        tokio::time::timeout(std::time::Duration::from_secs(2), slow.read_exact(&mut rest)).await.unwrap().unwrap();
+        assert_eq!(&rest[..4], &[0, 0, 0, 0]);
+        assert_eq!(&rest[4..], key().as_ref());
+        assert_eq!(read_body(&mut slow).await, config);
+        assert_eq!(read_body(&mut slow).await, [1, 0, 0, 0, 1, 0, 0, 1, 0x67, 2, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x65, 4]);
     }
 }
